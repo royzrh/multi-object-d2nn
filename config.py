@@ -1,8 +1,9 @@
 """Configuration for the anti-interference D2NN (AI D2NN) reproduction on the 1550 nm / 8 um platform.
 
 Paper: Huang et al., Light Sci. Appl. 15, 101 (2026). Geometry follows the user's earlier 1550 nm
-platform (8 um pitch, 1000 x 1000 neurons, 8 mm plates, 40 mm gaps); data, detectors and losses
-follow the paper, scaled by plate width (see 论文精读与复现笔记.md, section 17).
+platform (8 um pitch, 1000 x 1000 neurons, 8 mm plates, 40 mm gaps); data and losses follow the paper.
+Detectors: 3 x 2 layout as in the paper but 1.5 mm wide (user's choice; the paper-proportional size would be
+0.56 mm, which captured too little light). Interference loss uses |PCC| by default (see losses.py).
 
 All lengths in the JSON config use the unit in the key name (_nm, _um, _mm).
 Detector centres are image coordinates in mm from the optical axis: (row, col), row positive DOWN,
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
+import warnings
 from pathlib import Path
 
 DEFAULTS = {
@@ -23,7 +25,7 @@ DEFAULTS = {
     "neurons": 1000,               # per side; plate = neurons * pitch = 8 mm
     "layers": 2,
     "gaps_mm": [40.0, 40.0, 40.0],  # input->L1, L1->L2, L2->output (layers + 1 values)
-    "oversample": 2,               # simulation samples per neuron (4 um sampling)
+    "oversample": 2,               # simulation samples per neuron (4 um sampling); train with >= 2
     "pad_factor": 3,               # FFT window = pad_factor * plate width (24 mm)
     "phase_range_pi": 2.0,
     "phase_init_std": 0.7,         # raw phase ~ N(0, std); phase = range * sigmoid(raw) (as in the old framework)
@@ -31,13 +33,13 @@ DEFAULTS = {
     "canvas_px": 56,
     "canvas_mm": 5.6,              # physical width of the 56 px canvas (70 % of the plate)
     "binarize_threshold": 0.5,
-    # ---- output plane, detectors (paper proportions scaled to an 8 mm plane) ----
+    # ---- output plane, detectors (paper's 3 x 2 layout; 1.5 mm detectors, area 21 % of the 8 mm plane) ----
     "output_plane_mm": 8.0,
     "pool_grid": 100,              # PCC / label-6 metrics on a 100 x 100 grid, as in the paper
-    "detector_mm": 0.56,           # paper: 7 x 7 of 100 px
-    "detector_centers_mm": [[-1.50, -1.22], [-1.50, 1.22],
-                            [0.00, -1.22], [0.00, 1.22],
-                            [1.50, -1.22], [1.50, 1.22]],
+    "detector_mm": 1.5,            # paper-proportional would be 0.56 mm (7 x 7 of 100 px)
+    "detector_centers_mm": [[-2.00, -1.60], [-2.00, 1.60],   # gaps 0.5 mm between rows, 1.7 mm between columns
+                            [0.00, -1.60], [0.00, 1.60],
+                            [2.00, -1.60], [2.00, 1.60]],
     # ---- loss (paper eq. S4-S6; weights not given in the paper) ----
     "loss_target": "paper",        # "paper" (MSE + beta2 (1-E)) or "l10" (old framework L10)
     "beta1": 1.0,
@@ -46,6 +48,7 @@ DEFAULTS = {
     "alpha2": 1.0,
     "alpha3": 1.0,
     "shift_px": 4,                 # O_SFT shift on the pool grid
+    "pcc_mode": "abs",             # "abs": |PCC(O,I)|, |PCC(O,O_SFT)| (default); "signed": paper formula as written
     "l10_temperature": 10.0,
     "l10_alpha": 0.05,
     "batch_reduction": "sum",      # paper: losses of one batch are summed
@@ -112,6 +115,18 @@ def validate(cfg: dict) -> None:
         raise ValueError("batch_reduction must be 'sum' or 'mean'")
     if cfg["label6_norm"] not in ("detector_distribution", "pool_max"):
         raise ValueError("label6_norm must be 'detector_distribution' or 'pool_max'")
+    if cfg["pcc_mode"] not in ("abs", "signed"):
+        raise ValueError("pcc_mode must be 'abs' or 'signed'")
+    side = cfg["detector_mm"]
+    centres = cfg["detector_centers_mm"]
+    for i in range(len(centres)):
+        for j in range(i + 1, len(centres)):
+            if max(abs(centres[i][0] - centres[j][0]), abs(centres[i][1] - centres[j][1])) < side - 1e-9:
+                raise ValueError(f"detectors {i} and {j} overlap")
+    if cfg["oversample"] < 2:
+        warnings.warn(f"oversample = {cfg['oversample']}: an {cfg['pitch_um']} um pixel at {cfg['wavelength_nm']} nm "
+                      "diffracts beyond the angles this grid can represent; use oversample >= 2 for any real run "
+                      "(oversample 1 is only for code smoke tests)", stacklevel=2)
 
 
 def save_config(cfg: dict, path: str | Path) -> None:

@@ -1,6 +1,6 @@
 {
-  "name": "pilot_os1_paperloss",
-  "oversample": 1,
+  "name": "pilot_os2_det1.5_abspcc",
+  "oversample": 2,
   "epochs": 3,
   "val_count": 2000,
   "data_dir": "data/prepared"

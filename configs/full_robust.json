@@ -1,5 +1,5 @@
 {
-  "name": "full_L2_paperloss_robust",
+  "name": "full_os2_det1.5_abspcc_robust",
   "oversample": 2,
   "data_dir": "data/prepared",
   "robust": true,

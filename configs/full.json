@@ -1,5 +1,5 @@
 {
-  "name": "full_L2_paperloss",
+  "name": "full_os2_det1.5_abspcc",
   "wavelength_nm": 1550.0,
   "pitch_um": 8.0,
   "neurons": 1000,
@@ -8,9 +8,11 @@
   "oversample": 2,
   "pad_factor": 3,
   "canvas_mm": 5.6,
-  "detector_mm": 0.56,
+  "detector_mm": 1.5,
+  "detector_centers_mm": [[-2.0, -1.6], [-2.0, 1.6], [0.0, -1.6], [0.0, 1.6], [2.0, -1.6], [2.0, 1.6]],
   "loss_target": "paper",
   "beta1": 1.0, "beta2": 0.2, "alpha1": 1.0, "alpha2": 1.0, "alpha3": 1.0, "shift_px": 4,
+  "pcc_mode": "abs",
   "lr": 0.01, "batch_size": 8, "micro_batch": 2, "epochs": 10,
   "data_dir": "data/prepared",
   "robust": false

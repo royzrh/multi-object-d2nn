@@ -70,6 +70,15 @@ def data_fingerprint(y: np.ndarray, x: np.ndarray) -> str:
     return h.hexdigest()[:16]
 
 
+def term_means(parts: list[dict]) -> dict:
+    """Mean signed PCC terms over the interference samples seen (NaN if none)."""
+    out = {}
+    for k in ("pcc_OI", "one_minus_pcc_ODET", "pcc_OSFT"):
+        v = torch.cat([p[k] for p in parts]) if parts else torch.empty(0)
+        out[k] = float(v.mean()) if len(v) else float("nan")
+    return out
+
+
 def cat_metrics(parts: list[dict]) -> dict:
     return {k: torch.cat([p[k] for p in parts]) for k in parts[0]}
 
@@ -163,6 +172,7 @@ def train(cfg: dict, out: Path, device, args) -> None:
         model.train()
         order = np.random.default_rng(cfg["seed"] * 1000 + epoch).permutation(n)
         log_parts, epoch_parts, log_loss, epoch_loss = [], [], 0.0, 0.0
+        log_terms, epoch_terms = [], []                            # signed PCC terms of interference samples
         start_batch = batch0 if epoch == epoch0 else 0
         t_log = time.time()
         for b in range(start_batch, batches):
@@ -175,10 +185,11 @@ def train(cfg: dict, out: Path, device, args) -> None:
                 y = torch.from_numpy(yb[s:s + cfg["micro_batch"]]).to(device)
                 field, i_pool = model.encode(x)
                 outp = model(field, perturb)
-                loss, per = L.batch_loss(outp, i_pool, y, model.det_mask_pool, cfg)
+                loss, per, terms = L.batch_loss(outp, i_pool, y, model.det_mask_pool, cfg)
                 (loss * scale).backward()
                 m = L.sample_metrics(outp, y, model, cfg)
                 log_parts.append(m); epoch_parts.append(m)
+                log_terms.append({k: v.cpu() for k, v in terms.items()}); epoch_terms.append(log_terms[-1])
                 log_loss += float(per.sum()); epoch_loss += float(per.sum())
                 del field, outp, loss
             opt.step()
@@ -193,12 +204,14 @@ def train(cfg: dict, out: Path, device, args) -> None:
                        "target_acc": m.get("target_accuracy", float("nan")),
                        "label6_pass": m.get("label6_pass_rate", float("nan")), "E": m.get("E_mean", float("nan")),
                        "eta_correct": m.get("eta_correct_mean", float("nan")),
+                       **term_means(log_terms),
                        "samples_per_s": rate, "eta_h": left / max(rate, 1e-9) / 3600}
                 append_csv(out / "train_log.csv", row)
                 print(f"[ep {epoch + 1} {done}/{n}] loss {row['loss_per_sample']:.4f}  target {row['target_acc']:.3f}  "
-                      f"label6 {row['label6_pass']:.3f}  E {row['E']:.3f}  {rate:.2f} samples/s  "
+                      f"label6 {row['label6_pass']:.3f}  E {row['E']:.3f}  PCC(O,I) {row['pcc_OI']:+.3f}  "
+                      f"PCC(O,O_SFT) {row['pcc_OSFT']:+.3f}  {rate:.2f} samples/s  "
                       f"ETA {row['eta_h']:.1f} h (training only)", flush=True)
-                log_parts, log_loss = [], 0.0
+                log_parts, log_loss, log_terms = [], 0.0, []
                 write_json(out / "status.json", {"stage": "training", "epoch": epoch + 1, "samples": done, "of": n,
                                                  "updated": row["time"]})
             if done % cfg["checkpoint_every"] < bs:
@@ -213,6 +226,7 @@ def train(cfg: dict, out: Path, device, args) -> None:
                "train_loss_per_sample": epoch_loss / max(tm.get("n", 1), 1),
                "train_paper_acc": tm.get("paper_accuracy"), "train_target_acc": tm.get("target_accuracy"),
                "train_label6_pass": tm.get("label6_pass_rate"),
+               **{f"train_{k}": v for k, v in term_means(epoch_terms).items()},
                "val_paper_acc": vm["paper_accuracy"], "val_target_acc": vm.get("target_accuracy"),
                "val_label6_pass": vm.get("label6_pass_rate"), "val_E": vm.get("E_mean"), "val_dE": vm.get("dE_mean"),
                "val_snr": vm.get("snr_mean"), "val_eta_correct": vm.get("eta_correct_mean"),

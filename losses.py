@@ -8,6 +8,10 @@ Interference samples (label 6), paper eq. S5:
     Loss_inter = a1 * PCC(O, I) + a2 * (1 - PCC(O, O_DET)) + a3 * PCC(O, O_SFT)
     O, I: output / input intensity pooled to the 100 x 100 grid; O_DET = O with the detector areas removed;
     O_SFT = O shifted by shift_px pixels.
+    pcc_mode "abs" (default) uses |PCC(O, I)| and |PCC(O, O_SFT)|. With the signed formula the optimiser drove
+    PCC(O, O_SFT) to about -0.6 by turning the output into a periodic pattern (pilot run, epoch 3), which the paper
+    does not intend ("like random noise") and which cost target accuracy. Shen et al. (LSA 2025), the source of
+    the PCC term, use the signed PCC; pcc_mode "signed" reproduces the paper's formula as written.
 Each sample uses the loss of its label; the batch losses are summed (paper) or averaged.
 """
 from __future__ import annotations
@@ -41,21 +45,28 @@ def target_loss(power: torch.Tensor, labels: torch.Tensor, cfg: dict) -> torch.T
     return cfg["beta1"] * mse + cfg["beta2"] * (1 - e)
 
 
-def interference_loss(o_pool: torch.Tensor, i_pool: torch.Tensor, det_mask: torch.Tensor, cfg: dict) -> torch.Tensor:
-    o_det = o_pool * (1 - det_mask)
+def interference_terms(o_pool: torch.Tensor, i_pool: torch.Tensor, det_mask: torch.Tensor, cfg: dict) -> dict:
+    """The three signed PCC quantities of eq. S5, per sample."""
     s = int(cfg["shift_px"])
-    o_sft = torch.roll(o_pool, shifts=(s, s), dims=(-2, -1))
-    return (cfg["alpha1"] * pcc(o_pool, i_pool)
-            + cfg["alpha2"] * (1 - pcc(o_pool, o_det))
-            + cfg["alpha3"] * pcc(o_pool, o_sft))
+    return {"pcc_OI": pcc(o_pool, i_pool),
+            "one_minus_pcc_ODET": 1 - pcc(o_pool, o_pool * (1 - det_mask)),
+            "pcc_OSFT": pcc(o_pool, torch.roll(o_pool, shifts=(s, s), dims=(-2, -1)))}
+
+
+def interference_loss(terms: dict, cfg: dict) -> torch.Tensor:
+    f = torch.abs if cfg.get("pcc_mode", "signed") == "abs" else (lambda v: v)
+    return (cfg["alpha1"] * f(terms["pcc_OI"])
+            + cfg["alpha2"] * terms["one_minus_pcc_ODET"]
+            + cfg["alpha3"] * f(terms["pcc_OSFT"]))
 
 
 def batch_loss(out: dict, i_pool: torch.Tensor, labels: torch.Tensor, det_mask: torch.Tensor, cfg: dict):
-    """Returns (scalar loss for backward, per-sample loss detached)."""
+    """Returns (scalar loss for backward, per-sample loss detached, signed PCC terms of the interference samples)."""
     is_target = labels < INTERFERENCE_LABEL
-    per = torch.where(is_target, target_loss(out["power"], labels, cfg),
-                      interference_loss(out["o_pool"], i_pool, det_mask, cfg))
-    return per.sum(), per.detach()                               # caller rescales for "mean"
+    terms = interference_terms(out["o_pool"], i_pool, det_mask, cfg)
+    per = torch.where(is_target, target_loss(out["power"], labels, cfg), interference_loss(terms, cfg))
+    inter = ~is_target
+    return per.sum(), per.detach(), {k: v.detach()[inter] for k, v in terms.items()}   # caller rescales for "mean"
 
 
 @torch.no_grad()
