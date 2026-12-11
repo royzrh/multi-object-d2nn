@@ -1,0 +1,16 @@
+{
+  "name": "smoke",
+  "neurons": 200,
+  "gaps_mm": [8.0, 8.0, 8.0],
+  "oversample": 1,
+  "pad_factor": 2,
+  "canvas_mm": 1.12,
+  "output_plane_mm": 1.6,
+  "detector_mm": 0.112,
+  "detector_centers_mm": [[-0.30, -0.244], [-0.30, 0.244], [0.0, -0.244], [0.0, 0.244], [0.30, -0.244], [0.30, 0.244]],
+  "epochs": 2,
+  "micro_batch": 4,
+  "data_dir": "data/smoke",
+  "log_every": 80,
+  "checkpoint_every": 160
+}

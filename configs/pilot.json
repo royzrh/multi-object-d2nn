@@ -1,0 +1,7 @@
+{
+  "name": "pilot_os1_paperloss",
+  "oversample": 1,
+  "epochs": 3,
+  "val_count": 2000,
+  "data_dir": "data/prepared"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "full_L2_paperloss_robust",
+  "oversample": 2,
+  "data_dir": "data/prepared",
+  "robust": true,
+  "robust_shift_neurons": 2,
+  "robust_rotation_deg": 1.0,
+  "robust_dz_mm": 0.4
+}

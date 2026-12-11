@@ -1,0 +1,9 @@
+# generated data, training outputs and logs stay out of the repository
+data/
+results/
+logs/
+__pycache__/
+*.pyc
+*.pt
+*.npz
+.DS_Store

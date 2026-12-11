@@ -1,0 +1,8 @@
+{
+  "name": "full_L2_l10target",
+  "oversample": 2,
+  "data_dir": "data/prepared",
+  "loss_target": "l10",
+  "l10_temperature": 10.0,
+  "l10_alpha": 0.05
+}
