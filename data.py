@@ -277,3 +277,19 @@ def save_npz(path: Path, arrays: dict) -> None:
 def load_npz(path: Path) -> dict:
     with np.load(path, allow_pickle=False) as z:
         return {k: z[k] for k in z.files}
+
+
+def val_composites(val_x: np.ndarray, val_y: np.ndarray, n: int, seed: int = 7, tries: int = 50):
+    """Composites for model selection, built only from validation images: a validation target canvas OR a
+    validation interference canvas (already resized to 10-28 px and randomly placed), without pixel overlap."""
+    rng = np.random.default_rng(seed)
+    t_idx = np.flatnonzero(val_y < INTERFERENCE_LABEL)
+    i_idx = np.flatnonzero(val_y == INTERFERENCE_LABEL)
+    xs, ys = [], []
+    for j in rng.choice(t_idx, n, replace=len(t_idx) < n):
+        t = val_x[j]
+        for k in rng.choice(i_idx, tries):
+            if not (t & val_x[k]).any():
+                xs.append(t | val_x[k]); ys.append(val_y[j])
+                break
+    return np.stack(xs), np.array(ys, dtype=np.int64)

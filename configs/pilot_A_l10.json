@@ -1,0 +1,10 @@
+{
+  "name": "pilot_A_l10",
+  "oversample": 2,
+  "epochs": 3,
+  "val_count": 2000,
+  "data_dir": "data/prepared",
+  "loss_target": "l10",
+  "l10_temperature": 10.0,
+  "l10_alpha": 0.05
+}

@@ -12,6 +12,8 @@ Interference samples (label 6), paper eq. S5:
     PCC(O, O_SFT) to about -0.6 by turning the output into a periodic pattern (pilot run, epoch 3), which the paper
     does not intend ("like random noise") and which cost target accuracy. Shen et al. (LSA 2025), the source of
     the PCC term, use the signed PCC; pcc_mode "signed" reproduces the paper's formula as written.
+Optional absolute-power terms (not in the paper): target_eff_weight * (-log eta) for targets and
+    inter_det_weight * log(1 + D / inter_det_floor) for interference (D = light in the six detectors / input power).
 Each sample uses the loss of its label; the batch losses are summed (paper) or averaged.
 """
 from __future__ import annotations
@@ -42,7 +44,11 @@ def target_loss(power: torch.Tensor, labels: torch.Tensor, cfg: dict) -> torch.T
     onehot = F.one_hot(labels, NUM_CLASSES).to(p.dtype)
     mse = (p - onehot).square().mean(1)
     e = power.max(1).values / total
-    return cfg["beta1"] * mse + cfg["beta2"] * (1 - e)
+    loss = cfg["beta1"] * mse + cfg["beta2"] * (1 - e)
+    if cfg.get("target_eff_weight", 0.0) > 0:                       # input power is normalised to 1
+        eta = power.gather(1, labels[:, None]).squeeze(1)
+        loss = loss - cfg["target_eff_weight"] * eta.clamp_min(EPS).log()
+    return loss
 
 
 def interference_terms(o_pool: torch.Tensor, i_pool: torch.Tensor, det_mask: torch.Tensor, cfg: dict) -> dict:
@@ -57,13 +63,17 @@ def interference_loss(terms: dict, cfg: dict) -> torch.Tensor:
     f = torch.abs if cfg.get("pcc_mode", "signed") == "abs" else (lambda v: v)
     return (cfg["alpha1"] * f(terms["pcc_OI"])
             + cfg["alpha2"] * terms["one_minus_pcc_ODET"]
-            + cfg["alpha3"] * f(terms["pcc_OSFT"]))
+            + cfg["alpha3"] * f(terms["pcc_OSFT"])
+            + (cfg["inter_det_weight"] * torch.log1p(terms["det_power"] / cfg["inter_det_floor"])
+               if cfg.get("inter_det_weight", 0.0) > 0 else 0.0))
 
 
 def batch_loss(out: dict, i_pool: torch.Tensor, labels: torch.Tensor, det_mask: torch.Tensor, cfg: dict):
-    """Returns (scalar loss for backward, per-sample loss detached, signed PCC terms of the interference samples)."""
+    """Returns (scalar loss for backward, per-sample loss detached, signed PCC terms and detector power of the
+    interference samples)."""
     is_target = labels < INTERFERENCE_LABEL
     terms = interference_terms(out["o_pool"], i_pool, det_mask, cfg)
+    terms["det_power"] = out["power"].sum(1)                        # six-detector power / input power
     per = torch.where(is_target, target_loss(out["power"], labels, cfg), interference_loss(terms, cfg))
     inter = ~is_target
     return per.sum(), per.detach(), {k: v.detach()[inter] for k, v in terms.items()}   # caller rescales for "mean"

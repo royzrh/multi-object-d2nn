@@ -1,0 +1,59 @@
+{
+  "name": "full_os2_det1.5_l10_interdet",
+  "wavelength_nm": 1550.0,
+  "pitch_um": 8.0,
+  "neurons": 1000,
+  "layers": 2,
+  "gaps_mm": [
+    40.0,
+    40.0,
+    40.0
+  ],
+  "oversample": 2,
+  "pad_factor": 3,
+  "canvas_mm": 5.6,
+  "detector_mm": 1.5,
+  "detector_centers_mm": [
+    [
+      -2.0,
+      -1.6
+    ],
+    [
+      -2.0,
+      1.6
+    ],
+    [
+      0.0,
+      -1.6
+    ],
+    [
+      0.0,
+      1.6
+    ],
+    [
+      2.0,
+      -1.6
+    ],
+    [
+      2.0,
+      1.6
+    ]
+  ],
+  "loss_target": "l10",
+  "l10_temperature": 10.0,
+  "l10_alpha": 0.05,
+  "inter_det_weight": 0.05,
+  "inter_det_floor": 0.001,
+  "alpha1": 1.0,
+  "alpha2": 1.0,
+  "alpha3": 1.0,
+  "shift_px": 4,
+  "pcc_mode": "abs",
+  "lr": 0.01,
+  "batch_size": 8,
+  "micro_batch": 2,
+  "epochs": 10,
+  "data_dir": "data/prepared",
+  "robust": false,
+  "val_composite_count": 2000
+}

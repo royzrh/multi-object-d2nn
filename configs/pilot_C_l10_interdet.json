@@ -1,0 +1,12 @@
+{
+  "name": "pilot_C_l10_interdet",
+  "oversample": 2,
+  "epochs": 3,
+  "val_count": 2000,
+  "data_dir": "data/prepared",
+  "loss_target": "l10",
+  "l10_temperature": 10.0,
+  "l10_alpha": 0.05,
+  "inter_det_weight": 0.05,
+  "inter_det_floor": 0.001
+}

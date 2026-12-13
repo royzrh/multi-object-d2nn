@@ -1,0 +1,11 @@
+{
+  "name": "pilot_B_paper_eff",
+  "oversample": 2,
+  "epochs": 3,
+  "val_count": 2000,
+  "data_dir": "data/prepared",
+  "loss_target": "paper",
+  "target_eff_weight": 0.05,
+  "inter_det_weight": 0.05,
+  "inter_det_floor": 0.001
+}

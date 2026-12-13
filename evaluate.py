@@ -76,7 +76,8 @@ def plot_phases(model, path: Path) -> None:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--run", type=Path, required=True)
-    p.add_argument("--model", default="best_target", help="name in <run>/models (without .pt) or a path")
+    p.add_argument("--model", default="auto", help="name in <run>/models (without .pt) or a path; "
+                   "auto = best_composite if it exists, else best_target")
     p.add_argument("--data-dir", default=None)
     p.add_argument("--sets", nargs="*", default=None, help="test set names, default all test_*.npz")
     p.add_argument("--device", default="auto")
@@ -89,6 +90,8 @@ def main(argv=None):
     p.add_argument("--tag", default=None)
     a = p.parse_args(argv)
 
+    if a.model == "auto":
+        a.model = "best_composite" if (a.run / "models" / "best_composite.pt").exists() else "best_target"
     mpath = Path(a.model) if a.model.endswith(".pt") else a.run / "models" / f"{a.model}.pt"
     device = pick_device(a.device)
     model = load_model(mpath, device)

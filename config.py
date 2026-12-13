@@ -51,6 +51,12 @@ DEFAULTS = {
     "pcc_mode": "abs",             # "abs": |PCC(O,I)|, |PCC(O,O_SFT)| (default); "signed": paper formula as written
     "l10_temperature": 10.0,
     "l10_alpha": 0.05,
+    # absolute-power terms (not in the paper; 0 = paper). Both losses of the paper are scale invariant, so nothing
+    # compares the absolute light a target and an interferer send to the detectors (full run: interferer light in
+    # the detectors was 1.2-2.3x the target's in composites).
+    "target_eff_weight": 0.0,      # beta3: + beta3 * (-log eta), eta = correct-detector power / input power
+    "inter_det_weight": 0.0,       # alpha4: + alpha4 * log(1 + D / floor), D = six-detector power / input power
+    "inter_det_floor": 1e-3,       # below this, interference light in the detectors is not pushed further
     "batch_reduction": "sum",      # paper: losses of one batch are summed
     # ---- training (paper: Adam, lr 0.01, batch 8, 10 epochs) ----
     "lr": 0.01,
@@ -60,6 +66,7 @@ DEFAULTS = {
     "gradient_checkpointing": True,
     "data_dir": "data/prepared",
     "val_count": None,             # None = whole validation set (5000 + 5000)
+    "val_composite_count": 2000,   # per-epoch check on composites built from validation images only (0 = off)
     "log_every": 200,              # samples
     "checkpoint_every": 2000,      # samples
     # ---- robust training (paper Table S3, converted to this platform) ----
@@ -117,6 +124,10 @@ def validate(cfg: dict) -> None:
         raise ValueError("label6_norm must be 'detector_distribution' or 'pool_max'")
     if cfg["pcc_mode"] not in ("abs", "signed"):
         raise ValueError("pcc_mode must be 'abs' or 'signed'")
+    if cfg["target_eff_weight"] < 0 or cfg["inter_det_weight"] < 0 or cfg["inter_det_floor"] <= 0:
+        raise ValueError("target_eff_weight, inter_det_weight must be >= 0 and inter_det_floor > 0")
+    if cfg["loss_target"] == "l10" and cfg["target_eff_weight"] > 0:
+        raise ValueError("loss_target 'l10' already has an efficiency term (l10_alpha); keep target_eff_weight 0")
     side = cfg["detector_mm"]
     centres = cfg["detector_centers_mm"]
     for i in range(len(centres)):

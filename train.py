@@ -26,7 +26,7 @@ import torch
 
 import losses as L
 from config import load_config, physics_keys, save_config
-from data import load_npz
+from data import load_npz, val_composites
 from optics import AID2NN
 
 
@@ -73,7 +73,7 @@ def data_fingerprint(y: np.ndarray, x: np.ndarray) -> str:
 def term_means(parts: list[dict]) -> dict:
     """Mean signed PCC terms over the interference samples seen (NaN if none)."""
     out = {}
-    for k in ("pcc_OI", "one_minus_pcc_ODET", "pcc_OSFT"):
+    for k in ("pcc_OI", "one_minus_pcc_ODET", "pcc_OSFT", "det_power"):
         v = torch.cat([p[k] for p in parts]) if parts else torch.empty(0)
         out[k] = float(v.mean()) if len(v) else float("nan")
     return out
@@ -125,6 +125,9 @@ def train(cfg: dict, out: Path, device, args) -> None:
     val_x, val_y = tv["val_x"], tv["val_y"].astype(np.int64)
     if args.max_train:
         train_x, train_y = train_x[: args.max_train], train_y[: args.max_train]
+    comp_x = comp_y = None
+    if cfg["val_composite_count"]:
+        comp_x, comp_y = val_composites(val_x, val_y, cfg["val_composite_count"])
     if cfg["val_count"]:
         val_x, val_y = val_x[: cfg["val_count"]], val_y[: cfg["val_count"]]
     fingerprint = data_fingerprint(train_y, train_x)
@@ -136,7 +139,7 @@ def train(cfg: dict, out: Path, device, args) -> None:
 
     state_path = out / "state" / "last.pt"
     epoch0, batch0, history, wall0 = 0, 0, [], 0.0
-    best = {"target": -1.0, "paper": -1.0}
+    best = {"target": -1.0, "paper": -1.0, "composite": -1.0}
     if state_path.exists() and not args.restart:
         st = torch.load(state_path, map_location="cpu", weights_only=False)
         if physics_keys(st["config"]) != physics_keys(cfg):
@@ -147,6 +150,7 @@ def train(cfg: dict, out: Path, device, args) -> None:
             model.raw_phases.copy_(st["raw_phases"])
         opt.load_state_dict(st["optimizer"])
         epoch0, batch0, history, wall0, best = st["epoch"], st["batch"], st["history"], st["wall_s"], st["best"]
+        best.setdefault("composite", -1.0)
         perturb_rng.bit_generator.state = st["perturb_rng"]
         print(f"Resuming from epoch {epoch0 + 1}, batch {batch0} ({state_path})", flush=True)
     save_config(cfg, out / "config.json")
@@ -221,6 +225,8 @@ def train(cfg: dict, out: Path, device, args) -> None:
         write_json(out / "status.json", {"stage": "validation", "epoch": epoch + 1,
                                          "updated": datetime.now().isoformat(timespec="seconds")})
         vm = L.summarize(evaluate_arrays(model, val_x, val_y, cfg, device, batch=args.eval_batch))
+        cm = L.summarize(evaluate_arrays(model, comp_x, comp_y, cfg, device, batch=args.eval_batch)) \
+            if comp_x is not None else {}
         model.train()
         row = {"epoch": epoch + 1,
                "train_loss_per_sample": epoch_loss / max(tm.get("n", 1), 1),
@@ -231,16 +237,22 @@ def train(cfg: dict, out: Path, device, args) -> None:
                "val_label6_pass": vm.get("label6_pass_rate"), "val_E": vm.get("E_mean"), "val_dE": vm.get("dE_mean"),
                "val_snr": vm.get("snr_mean"), "val_eta_correct": vm.get("eta_correct_mean"),
                "val_det_fraction_interference": vm.get("det_fraction_interference"),
+               "val_comp_acc": cm.get("target_accuracy"), "val_comp_E": cm.get("E_mean"),
+               "val_comp_eta_correct": cm.get("eta_correct_mean"),
                "wall_h": (wall0 + time.time() - t_start) / 3600}
         history.append(row)
         append_csv(out / "history.csv", row)
         print(f"== epoch {epoch + 1}: val target acc {row['val_target_acc']:.4f}, paper acc {row['val_paper_acc']:.4f}, "
-              f"label6 {row['val_label6_pass']:.3f}, E {row['val_E']:.3f}, SNR {row['val_snr']:.1f}", flush=True)
+              f"label6 {row['val_label6_pass']:.3f}, E {row['val_E']:.3f}, SNR {row['val_snr']:.1f}, eta {row['val_eta_correct'] * 100:.2f}%"
+              + (f", composite acc {row['val_comp_acc']:.4f}" if cm else ""), flush=True)
         extra = {"epoch": epoch + 1, "val": vm}
         atomic_save(model_state(model, cfg, extra), out / "models" / f"epoch_{epoch + 1:02d}.pt")
         if (vm.get("target_accuracy") or 0) > best["target"]:
             best["target"] = vm.get("target_accuracy") or 0
             atomic_save(model_state(model, cfg, extra), out / "models" / "best_target.pt")
+        if cm and cm["target_accuracy"] > best["composite"]:
+            best["composite"] = cm["target_accuracy"]
+            atomic_save(model_state(model, cfg, extra), out / "models" / "best_composite.pt")
         if vm["paper_accuracy"] > best["paper"]:
             best["paper"] = vm["paper_accuracy"]
             atomic_save(model_state(model, cfg, extra), out / "models" / "best_paper.pt")
@@ -248,7 +260,8 @@ def train(cfg: dict, out: Path, device, args) -> None:
     atomic_save(model_state(model, cfg, {"epoch": cfg["epochs"]}), out / "models" / "final.pt")
     write_json(out / "status.json", {"stage": "done", "best": best, "wall_h": (wall0 + time.time() - t_start) / 3600,
                                      "updated": datetime.now().isoformat(timespec="seconds")})
-    print(f"done; best val target acc {best['target']:.4f}, best paper acc {best['paper']:.4f} -> {out}", flush=True)
+    print(f"done; best val target acc {best['target']:.4f}, best paper acc {best['paper']:.4f}, "
+          f"best composite acc {best['composite']:.4f} -> {out}", flush=True)
 
 
 def main(argv=None):
