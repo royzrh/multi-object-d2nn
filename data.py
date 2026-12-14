@@ -176,8 +176,12 @@ def synthetic_pools(split: str, seed: int = 0, n_target: int = 3000, n_interf: i
 
 
 # ------------------------------------------------------------------------------- training / validation sets
-def build_train_val(pools: Pools, cfg: dict, seed: int = 42, counts=None) -> dict:
-    """Paper protocol. counts = dict(target_pool, interf_pool, train_t, train_i, val_t, val_i)."""
+def build_train_val(pools: Pools, cfg: dict, seed: int = 42, counts=None, train_interf_size=None) -> dict:
+    """Paper protocol. counts = dict(target_pool, interf_pool, train_t, train_i, val_t, val_i).
+
+    train_interf_size = (lo, hi) resizes the TRAINING interference to lo..hi px instead of the paper's 10..28.
+    Targets, interference source images, sample order and the whole validation set stay the same as without it.
+    """
     c = dict(target_pool=36000, interf_pool=128000, train_t=20000, train_i=20000, val_t=5000, val_i=5000)
     c.update(counts or {})
     rng = np.random.default_rng(seed)
@@ -196,19 +200,23 @@ def build_train_val(pools: Pools, cfg: dict, seed: int = 42, counts=None) -> dic
     interf_imgs, interf_src = pools.union(names, thr)
     i_train, i_val = split_pool(len(interf_imgs), c["interf_pool"], c["train_i"], c["val_i"])
 
-    def make(t_idx, i_idx):
+    def make(t_idx, i_idx, size=None):
+        size_rng = np.random.default_rng(seed + 1)
         tx = np.stack([centred_canvas(binarize(pools.targets[j], thr)) for j in t_idx])
         ty = pools.target_labels[t_idx]
         ix, meta = [], []
         for j in i_idx:
-            canvas, m = random_interference_canvas(binarize(interf_imgs[j], thr), rng)
+            img = binarize(interf_imgs[j], thr)
+            canvas, m = random_interference_canvas(img, rng)       # always drawn: keeps the order independent of size
+            if size:
+                canvas, m = random_interference_canvas(img, size_rng, size)
             ix.append(canvas); meta.append((int(interf_src[j]),) + m)
         x = np.concatenate([tx, np.stack(ix)])
         y = np.concatenate([ty, np.full(len(i_idx), INTERFERENCE_LABEL)])
         order = rng.permutation(len(x))                            # shuffled, as in the paper
         return x[order], y[order]
 
-    train_x, train_y = make(t_train, i_train)
+    train_x, train_y = make(t_train, i_train, train_interf_size)
     val_x, val_y = make(t_val, i_val)
     return {"train_x": train_x, "train_y": train_y, "val_x": val_x, "val_y": val_y,
             "interference_sources": np.array(names), "interference_pool_usable": np.array(len(interf_imgs))}

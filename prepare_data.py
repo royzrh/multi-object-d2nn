@@ -91,8 +91,13 @@ def main(argv=None):
     p.add_argument("--download-emnist", action="store_true")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--test-n", type=int, default=6000)
+    p.add_argument("--train-interf-size", type=int, nargs=2, default=None, metavar=("LO", "HI"),
+                   help="size range in px of the training interference (paper: 10 28); validation keeps 10 28, test sets have their own sizes")
+    p.add_argument("--train-only", action="store_true", help="write train_val.npz only, no test sets")
     p.add_argument("--skip-variants", action="store_true", help="only intra / inter / dynamic / interference-only")
     a = p.parse_args(argv)
+    if a.train_interf_size and not 2 <= a.train_interf_size[0] <= a.train_interf_size[1] <= D.CANVAS:
+        raise SystemExit(f"--train-interf-size must satisfy 2 <= LO <= HI <= {D.CANVAS}")
     t0 = time.time()
     thr = DEFAULTS["binarize_threshold"]
 
@@ -113,13 +118,13 @@ def main(argv=None):
         test_n = min(test_n, 120)
 
     manifest = {"created": datetime.now().isoformat(timespec="seconds"), "synthetic": a.synthetic,
-                "seed": a.seed, "binarize_threshold": thr, "counts": counts or "paper",
+                "seed": a.seed, "train_interf_size": a.train_interf_size or [10, 28], "binarize_threshold": thr, "counts": counts or "paper",
                 "interference_sources": {k: int(len(v)) for k, v in train_pools.interference.items()},
                 "test_sources": {k: int(len(v)) for k, v in test_pools.interference.items()},
                 "targets_train_pool": int(len(train_pools.targets)), "targets_test_pool": int(len(test_pools.targets)),
                 "files": {}}
 
-    tv = D.build_train_val(train_pools, DEFAULTS, seed=a.seed, counts=counts)
+    tv = D.build_train_val(train_pools, DEFAULTS, seed=a.seed, counts=counts, train_interf_size=a.train_interf_size)
     D.save_npz(a.out / "train_val.npz", tv)
     manifest["files"]["train_val.npz"] = {
         "train": int(len(tv["train_y"])), "val": int(len(tv["val_y"])),
@@ -140,7 +145,7 @@ def main(argv=None):
             size = (max(2, round(lo * D.DIGIT)), min(D.CANVAS, round(hi * D.DIGIT)))
             jobs.append((f"test_dynamic_{name}.npz", dict(kind="dynamic", size_range=size, seed=a.seed + 140 + j)))
 
-    for fname, kw in jobs:
+    for fname, kw in ([] if a.train_only else jobs):
         ts = D.build_test_set(test_pools, n=test_n, threshold=thr, **kw)
         D.save_npz(a.out / fname, ts)
         info = {k: (list(v) if isinstance(v, tuple) else v) for k, v in kw.items()}
